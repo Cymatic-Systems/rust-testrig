@@ -1,0 +1,17 @@
+# Publishing is off until 0.1: release-plz will not publish to crates.io.
+[workspace]
+changelog_update = true
+publish = false # flip at 0.1
+
+[[package]]
+name = "testrig"
+version_group = "testrig"
+[[package]]
+name = "testrig-kafka"
+version_group = "testrig"
+[[package]]
+name = "testrig-postgres"
+version_group = "testrig"
+[[package]]
+name = "testrig-redis"
+version_group = "testrig"
