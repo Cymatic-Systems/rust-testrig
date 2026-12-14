@@ -1,0 +1,14 @@
+[package]
+name = "kafka-listener-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+testcontainers = "=0.29.2"
+testcontainers-modules = { version = "=0.16.0", features = ["kafka"] }
+rdkafka = { version = "0.40", default-features = false, features = ["cmake-build", "tokio"] }
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"

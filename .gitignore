@@ -3,3 +3,4 @@
 *.pending-snap
 .idea/
 .vscode/
+/spikes/*/target

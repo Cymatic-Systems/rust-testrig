@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["testrig", "testrig-kafka", "testrig-postgres", "testrig-redis"]
+exclude = ["spikes"]
 
 [workspace.package]
 version = "0.0.1"
