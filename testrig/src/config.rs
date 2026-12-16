@@ -8,7 +8,9 @@ use crate::RigError;
 const START_TIMEOUT_VAR: &str = "TESTRIG_START_TIMEOUT";
 const LOCK_DIR_VAR: &str = "TESTRIG_LOCK_DIR";
 const KEEP_VAR: &str = "TESTRIG_KEEP";
+const ASSERT_TIMEOUT_VAR: &str = "TESTRIG_ASSERT_TIMEOUT";
 const DEFAULT_START_TIMEOUT: Duration = Duration::from_secs(120);
+const DEFAULT_ASSERT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Start timeout from `TESTRIG_START_TIMEOUT`, default 120s.
 pub(crate) fn start_timeout() -> Result<Duration, RigError> {
@@ -21,15 +23,36 @@ pub(crate) fn start_timeout() -> Result<Duration, RigError> {
 
 /// Parse `"120"` or `"120s"` as seconds. `None` gives the default.
 pub(crate) fn parse_start_timeout(raw: Option<&str>) -> Result<Duration, RigError> {
+    parse_seconds(START_TIMEOUT_VAR, raw, DEFAULT_START_TIMEOUT)
+}
+
+/// Assert timeout from `TESTRIG_ASSERT_TIMEOUT`, default 10s.
+pub(crate) fn assert_timeout() -> Result<Duration, RigError> {
+    match std::env::var(ASSERT_TIMEOUT_VAR) {
+        Ok(raw) => parse_assert_timeout(Some(&raw)),
+        Err(std::env::VarError::NotPresent) => parse_assert_timeout(None),
+        Err(err) => Err(RigError::Config(format!("{ASSERT_TIMEOUT_VAR}: {err}"))),
+    }
+}
+
+/// Parse `"10"` or `"10s"` as seconds. `None` gives the default.
+pub(crate) fn parse_assert_timeout(raw: Option<&str>) -> Result<Duration, RigError> {
+    parse_seconds(ASSERT_TIMEOUT_VAR, raw, DEFAULT_ASSERT_TIMEOUT)
+}
+
+fn parse_seconds(var: &str, raw: Option<&str>, default: Duration) -> Result<Duration, RigError> {
     let Some(raw) = raw else {
-        return Ok(DEFAULT_START_TIMEOUT);
+        return Ok(default);
     };
     let digits = raw.strip_suffix('s').unwrap_or(raw);
     match digits.parse::<u64>() {
         Ok(secs) if secs > 0 => Ok(Duration::from_secs(secs)),
-        _ => Err(RigError::Config(format!(
-            "{START_TIMEOUT_VAR}={raw:?}: expected whole seconds above 0, like \"120\" or \"120s\""
-        ))),
+        _ => {
+            let example = default.as_secs();
+            Err(RigError::Config(format!(
+                "{var}={raw:?}: expected whole seconds above 0, like \"{example}\" or \"{example}s\""
+            )))
+        }
     }
 }
 
@@ -96,6 +119,21 @@ mod tests {
             let err = parse_start_timeout(Some(raw)).unwrap_err();
             assert!(matches!(err, RigError::Config(_)), "{raw:?} gave {err:?}");
         }
+    }
+
+    #[test]
+    fn assert_timeout_parses() {
+        assert_eq!(parse_assert_timeout(None).unwrap(), Duration::from_secs(10));
+        assert_eq!(
+            parse_assert_timeout(Some("5")).unwrap(),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            parse_assert_timeout(Some("5s")).unwrap(),
+            Duration::from_secs(5)
+        );
+        let err = parse_assert_timeout(Some("x")).unwrap_err();
+        assert!(matches!(err, RigError::Config(_)), "{err:?}");
     }
 
     #[test]
