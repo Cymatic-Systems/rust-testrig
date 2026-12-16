@@ -21,7 +21,7 @@ use crate::{RigError, SliceId, config};
 /// # Errors
 ///
 /// Returns the error from `start` or `slice`, or [`RigError::Config`] if
-/// `TESTRIG_START_TIMEOUT` is invalid.
+/// `TESTRIG_START_TIMEOUT` or `TESTRIG_KEEP` is invalid.
 pub async fn acquire<C: Component>(component: C) -> Result<Lease<C>, RigError> {
     acquire_in(component, Scope::Shared).await
 }
@@ -44,7 +44,12 @@ pub async fn acquire_fresh<C: Component>(component: C) -> Result<Lease<C>, RigEr
 
 async fn acquire_in<C: Component>(component: C, scope: Scope) -> Result<Lease<C>, RigError> {
     let key = component.key();
-    let mut ctx = StartContext::new(scope, key, config::start_timeout()?);
+    let mut ctx = StartContext::new(
+        scope,
+        key,
+        config::start_timeout()?,
+        config::keep_on_failure()?,
+    );
     let handle = component
         .start(&mut ctx)
         .instrument(info_span!("testrig.start", %key, ?scope))
@@ -64,6 +69,15 @@ async fn acquire_in<C: Component>(component: C, scope: Scope) -> Result<Lease<C>
 }
 
 /// A test's hold on one slice of a component.
+///
+/// If the thread is panicking when the lease drops, stderr gets the leased
+/// container's scope, id, image, ports and a `docker logs` command. With
+/// `TESTRIG_KEEP=on-failure` a `Fresh` container is then also left running,
+/// with `docker exec` and `docker rm -f` hints printed. Only a panic counts:
+/// a test that returns `Err` is not kept. `Shared` containers are never
+/// removed by this. Kept containers are reaped by another
+/// session once it was created over an hour ago. Within the same
+/// `NEXTEST_RUN_ID` they are never reaped.
 ///
 /// Derefs to the slice. Dropping a lease does not call `release`. Dropping a
 /// lease for a `Fresh` container removes it, which needs a tokio runtime;

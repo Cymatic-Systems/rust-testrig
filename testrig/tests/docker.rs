@@ -294,9 +294,12 @@ async fn untrusted_shared_container_is_replaced() {
     .await
     .unwrap();
     let first_id = first.handle().id().to_owned();
-    let lock = std::env::temp_dir()
-        .join("testrig")
-        .join(format!("{key}.lock"));
+    // Same rule as testrig's lock dir: TESTRIG_LOCK_DIR, else /tmp/testrig.
+    let lock_dir = std::env::var("TESTRIG_LOCK_DIR")
+        .ok()
+        .filter(|dir| !dir.is_empty())
+        .unwrap_or_else(|| "/tmp/testrig".into());
+    let lock = std::path::Path::new(&lock_dir).join(format!("{key}.lock"));
 
     std::fs::write(&lock, "bogus").unwrap();
     let second = acquire(component).await.unwrap();

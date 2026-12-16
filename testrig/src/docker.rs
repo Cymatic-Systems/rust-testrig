@@ -3,9 +3,9 @@
 use std::collections::VecDeque;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Seek, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use testcontainers::bollard::Docker;
 use testcontainers::bollard::errors::Error as BollardError;
@@ -32,6 +32,15 @@ static SESSION: LazyLock<String> = LazyLock::new(|| {
     std::env::var("NEXTEST_RUN_ID").unwrap_or_else(|_| format!("p{}", SliceId::random()))
 });
 
+pub(crate) fn session() -> &'static str {
+    SESSION.as_str()
+}
+
+/// Lock file of a `Shared` key. Its mtime is the key's last acquire.
+pub(crate) fn lock_path(dir: &Path, key: &str) -> PathBuf {
+    dir.join(format!("{key}.lock"))
+}
+
 /// A container that is up and ready, with its host-side addresses.
 #[derive(Clone, Debug)]
 pub struct Running {
@@ -43,6 +52,16 @@ pub struct Running {
 }
 
 impl Running {
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self {
+            id: "abc".into(),
+            image: "redis:7".into(),
+            host: "127.0.0.1".into(),
+            ports: vec![(6379, 32768)],
+        }
+    }
+
     /// Docker container id.
     #[must_use]
     pub fn id(&self) -> &str {
@@ -77,6 +96,20 @@ impl Running {
                     self.image
                 ))
             })
+    }
+
+    /// Multi-line description for the report printed when a test panics.
+    pub(crate) fn panic_report(&self, scope: Scope) -> String {
+        let mut lines = vec![
+            format!("testrig: leased {scope:?} container {}", self.id),
+            format!("  image: {}", self.image),
+        ];
+        for (container, host_port) in &self.ports {
+            let host = &self.host;
+            lines.push(format!("  port: {host}:{host_port} -> {container}/tcp"));
+        }
+        lines.push(format!("  logs: docker logs --tail 200 {}", self.id));
+        lines.join("\n") + "\n"
     }
 
     /// `host:port` for a TCP `container_port`; IPv6 hosts are bracketed.
@@ -120,6 +153,7 @@ impl StartContext {
             return Err(RigError::Config("ctx.run called twice".into()));
         }
         self.run_called = true;
+        crate::reap::reap_once().await;
         let key = self.key();
         let fresh = match self.scope() {
             Scope::Fresh => true,
@@ -134,15 +168,17 @@ impl StartContext {
         let image = request.descriptor();
         let tcp_ports = tcp_ports(&request);
         let span = info_span!("testrig.run", %key, scope, %image);
-        if fresh {
+        let running = if fresh {
             self.run_fresh(request, image, tcp_ports)
                 .instrument(span)
-                .await
+                .await?
         } else {
             self.run_shared(request, image, tcp_ports)
                 .instrument(span)
-                .await
-        }
+                .await?
+        };
+        self.guard.running = Some((self.scope(), running.clone()));
+        Ok(running)
     }
 
     async fn run_fresh<I: Image + 'static>(
@@ -177,6 +213,7 @@ impl StartContext {
         )
         .instrument(info_span!("testrig.lock_wait", %key))
         .await?;
+        lock.touch();
         let docker = Docker::connect_with_defaults()
             .map_err(|e| RigError::DockerUnavailable(Box::new(e)))?;
         let trusted = reconcile(&docker, &name, &lock.recorded_id(), &image).await?;
@@ -281,30 +318,61 @@ async fn reconcile(
         .force(true)
         .v(true)
         .build();
-    docker
-        .remove_container(name, Some(options))
-        .await
-        .map_err(|err| RigError::DockerUnavailable(Box::new(err)))?;
-    Ok(false)
+    match docker.remove_container(name, Some(options)).await {
+        // 404/409: a reaper in another process is removing it already.
+        Ok(())
+        | Err(BollardError::DockerResponseServerError {
+            status_code: 404 | 409,
+            ..
+        }) => Ok(false),
+        Err(err) => Err(RigError::DockerUnavailable(Box::new(err))),
+    }
 }
 
-/// Cross-process lock on `$TMPDIR/testrig/<key>.lock`. The file body is the
-/// id of the container last started for the key. Released on drop.
+/// Error if the lock dir or lock file is a symlink: on a shared machine
+/// another user could point it at a file we would then truncate.
+///
+/// The check happens before the open, so a race remains if an attacker owns
+/// the lock dir. Follow-up: check the dir owner is the current uid, or open
+/// with `O_NOFOLLOW`. Several users on one machine are out of scope for 0.1.
+pub(crate) fn refuse_symlinks(dir: &Path, file: &Path) -> std::io::Result<()> {
+    for path in [dir, file] {
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(std::io::Error::other(format!(
+                    "{} is a symlink",
+                    path.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
+
+/// Cross-process lock on `<lock dir>/<key>.lock` (see `TESTRIG_LOCK_DIR`).
+/// The file body is the id of the container last started for the key.
+/// Released on drop.
 struct Lock {
     file: File,
 }
 
 impl Lock {
     async fn acquire(key: String, image: &str, timeout: Duration) -> Result<Self, RigError> {
-        let path = std::env::temp_dir()
-            .join("testrig")
-            .join(format!("{key}.lock"));
+        let path = lock_path(&crate::config::lock_dir(), &key);
         let io_error = |err: std::io::Error| RigError::Start {
             image: image.to_owned(),
-            log_tail: format!("lock file {}", path.display()),
+            log_tail: format!(
+                "lock file {}: set TESTRIG_LOCK_DIR to a writable dir",
+                path.display()
+            ),
             source: Box::new(err),
         };
-        std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(io_error)?;
+        let dir = path.parent().unwrap_or(Path::new("."));
+        std::fs::create_dir_all(dir).map_err(io_error)?;
+        refuse_symlinks(dir, &path).map_err(io_error)?;
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -328,6 +396,11 @@ impl Lock {
             }
             tokio::time::sleep(LOCK_POLL).await;
         }
+    }
+
+    /// Bump the mtime so failed starts still count as use for the reaper.
+    fn touch(&self) {
+        let _ = self.file.set_modified(SystemTime::now());
     }
 
     fn recorded_id(&self) -> String {
@@ -497,7 +570,7 @@ mod tests {
         use testcontainers::GenericImage;
 
         let key = crate::ComponentKey::new("twice");
-        let mut ctx = StartContext::new(Scope::Shared, key, Duration::from_secs(1));
+        let mut ctx = StartContext::new(Scope::Shared, key, Duration::from_secs(1), false);
         ctx.run_called = true;
         let err = ctx
             .run(GenericImage::new("never", "used"))
@@ -513,6 +586,37 @@ mod tests {
             "127.0.0.1:32768"
         );
         assert_eq!(running("::1").address(6379).unwrap(), "[::1]:32768");
+    }
+
+    #[test]
+    fn panic_report_lists_scope_id_image_ports_and_logs_command() {
+        let report = running("127.0.0.1").panic_report(Scope::Fresh);
+        for part in [
+            "Fresh container abc",
+            "image: redis:7",
+            "127.0.0.1:32768 -> 6379/tcp",
+            "docker logs --tail 200 abc",
+        ] {
+            assert!(report.contains(part), "{part:?} missing from {report}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_lock_file_is_refused() {
+        let dir = crate::test_util::TempDir::new();
+        let target = dir.join("victim");
+        std::fs::write(&target, "precious").unwrap();
+        let lock = lock_path(&dir, "k");
+        std::os::unix::fs::symlink(&target, &lock).unwrap();
+        let err = refuse_symlinks(&dir, &lock).unwrap_err();
+        let linked_dir = dir.join("linked");
+        std::os::unix::fs::symlink(&dir, &linked_dir).unwrap();
+        let dir_err = refuse_symlinks(&linked_dir, &lock).unwrap_err();
+        let fine = refuse_symlinks(&dir, &dir.join("missing.lock"));
+        assert!(err.to_string().contains("is a symlink"), "{err}");
+        assert!(dir_err.to_string().contains("is a symlink"), "{dir_err}");
+        assert!(fine.is_ok());
     }
 
     #[test]
