@@ -24,6 +24,14 @@ pub struct StartContext {
 }
 
 impl StartContext {
+    pub(crate) fn new(scope: Scope, key: ComponentKey, start_timeout: Duration) -> Self {
+        Self {
+            scope,
+            key,
+            start_timeout,
+        }
+    }
+
     /// Scope this component is being acquired with.
     #[must_use]
     pub fn scope(&self) -> Scope {
@@ -44,6 +52,10 @@ impl StartContext {
 }
 
 /// A tool that can run in a container and hand out per-test slices.
+///
+/// Impls written with plain `async fn` that never await hit
+/// `clippy::unused_async_trait_impl` under pedantic. Add a local allow, or
+/// return `impl Future` directly.
 pub trait Component: Send + Sync + 'static {
     /// Cheap, cloneable description of a running component (ports, urls).
     type Handle: Clone + Send + Sync + 'static;
