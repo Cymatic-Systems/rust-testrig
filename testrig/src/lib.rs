@@ -3,3 +3,13 @@
 //! in its own crate that starts the tool and ships helpers and assertions.
 //!
 //! Status: pre-0.1, under construction.
+
+mod component;
+mod error;
+mod key;
+mod slice;
+
+pub use component::{Component, Scope, StartContext};
+pub use error::{BoxError, RigError};
+pub use key::ComponentKey;
+pub use slice::SliceId;
