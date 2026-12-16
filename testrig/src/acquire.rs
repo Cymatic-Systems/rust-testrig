@@ -5,7 +5,7 @@ use std::ops::Deref;
 use tracing::Instrument;
 use tracing::info_span;
 
-use crate::component::{Component, Scope, StartContext};
+use crate::component::{Component, Guard, Scope, StartContext};
 use crate::{RigError, SliceId, config};
 
 /// Acquire a slice of a component with [`Scope::Shared`].
@@ -28,7 +28,9 @@ pub async fn acquire<C: Component>(component: C) -> Result<Lease<C>, RigError> {
 
 /// Acquire a slice of a component with [`Scope::Fresh`].
 ///
-/// The component gets its own container, not shared with other tests.
+/// The component gets its own container, not shared with other tests. It is
+/// removed when the [`Lease`] drops. Drop the lease inside a tokio runtime;
+/// outside one the container is leaked, not removed.
 ///
 /// The start timeout (`TESTRIG_START_TIMEOUT`, default 120s) is passed to
 /// `start` via [`StartContext`]; acquire itself does not enforce it.
@@ -57,12 +59,15 @@ async fn acquire_in<C: Component>(component: C, scope: Scope) -> Result<Lease<C>
         handle,
         id,
         slice,
+        _guard: ctx.guard,
     })
 }
 
 /// A test's hold on one slice of a component.
 ///
-/// Derefs to the slice. Dropping a lease does not call `release`.
+/// Derefs to the slice. Dropping a lease does not call `release`. Dropping a
+/// lease for a `Fresh` container removes it, which needs a tokio runtime;
+/// outside one the container is leaked, not removed.
 /// [`Lease::release`] is the only way to run a component's slice cleanup
 /// early. It is optional because slices die with their container.
 pub struct Lease<C: Component> {
@@ -70,6 +75,8 @@ pub struct Lease<C: Component> {
     handle: C::Handle,
     id: SliceId,
     slice: C::Slice,
+    // Last field: the slice drops before the container does.
+    _guard: Guard,
 }
 
 impl<C: Component> Lease<C> {

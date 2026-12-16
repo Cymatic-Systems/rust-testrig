@@ -1,5 +1,6 @@
 //! The [`Component`] trait and its start context.
 
+use std::any::Any;
 use std::future::Future;
 use std::time::Duration;
 
@@ -21,6 +22,27 @@ pub struct StartContext {
     scope: Scope,
     key: ComponentKey,
     start_timeout: Duration,
+    pub(crate) run_called: bool,
+    pub(crate) guard: Guard,
+}
+
+/// Owns what must stay alive as long as the lease: for `Fresh`, the container.
+#[derive(Debug, Default)]
+pub(crate) struct Guard {
+    pub(crate) fresh: Option<Box<dyn Any + Send + Sync>>,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        // Removing a container on drop needs a tokio runtime. Without one,
+        // leak the container (reaped by a later run) instead of panicking.
+        if let Some(container) = self.fresh.take()
+            && tokio::runtime::Handle::try_current().is_err()
+        {
+            tracing::warn!("Fresh container dropped outside a tokio runtime; leaving it running");
+            std::mem::forget(container);
+        }
+    }
 }
 
 impl StartContext {
@@ -29,6 +51,8 @@ impl StartContext {
             scope,
             key,
             start_timeout,
+            run_called: false,
+            guard: Guard::default(),
         }
     }
 
@@ -67,10 +91,21 @@ pub trait Component: Send + Sync + 'static {
 
     /// Start the component and return its handle.
     ///
-    /// Called on every acquire. For `Shared`, `ctx.run` (coming in a later
-    /// PR) finds the already running container instead of starting a new one.
-    /// Do one-time setup with image exec hooks, not in `start`. Call
-    /// `ctx.run` at most once.
+    /// Called on every acquire. Build a container request, pass it to
+    /// [`StartContext::run`] and turn the returned [`Running`](crate::Running)
+    /// into a handle. For `Shared`, `run` finds the already running container
+    /// instead of starting a new one. Do one-time setup with image exec
+    /// hooks, not in `start`. Call `ctx.run` at most once.
+    ///
+    /// ```ignore
+    /// async fn start(&self, ctx: &mut StartContext) -> Result<Self::Handle, RigError> {
+    ///     let image = GenericImage::new("redis", "7")
+    ///         .with_exposed_port(6379.tcp())
+    ///         .with_wait_for(WaitFor::message_on_stdout("Ready to accept connections"));
+    ///     let running = ctx.run(image).await?;
+    ///     Ok(running.address(6379)?)
+    /// }
+    /// ```
     fn start(
         &self,
         ctx: &mut StartContext,
