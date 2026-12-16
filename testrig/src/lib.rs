@@ -4,11 +4,14 @@
 //!
 //! Status: pre-0.1, under construction.
 
+mod acquire;
 mod component;
+mod config;
 mod error;
 mod key;
 mod slice;
 
+pub use acquire::{Lease, acquire, acquire_fresh};
 pub use component::{Component, Scope, StartContext};
 pub use error::{BoxError, RigError};
 pub use key::ComponentKey;
