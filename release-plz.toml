@@ -1,0 +1,11 @@
+# Lockstep releases: every crate shares version_group = "testrig", so release-plz
+# bumps them all to one version. Each crate keeps its own changelog.
+# Every new crate added to the workspace MUST add a [[package]] entry with
+# version_group = "testrig".
+# Only the testrig package makes the git tag and GitHub release, so tags do not collide.
+
+[[package]]
+name = "testrig"
+version_group = "testrig"
+git_tag_name = "v{{ version }}"
+git_release_enable = true

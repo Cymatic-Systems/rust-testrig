@@ -1,0 +1,10 @@
+# TODO: uncomment when the testrig-kafka crate is added.
+# nextest errors on rdeps(testrig-kafka) while no such package exists.
+#
+# [test-groups.kafka]
+# max-threads = 4
+#
+# [[profile.default.overrides]]
+# filter = "rdeps(testrig-kafka)"
+# test-group = "kafka"
+# slow-timeout = { period = "60s", terminate-after = 3 }
