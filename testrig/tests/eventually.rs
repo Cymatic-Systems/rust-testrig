@@ -115,3 +115,57 @@ async fn throughout_fails_on_first_failure_without_waiting_rest_of_window() {
     assert_eq!(calls.get(), 3);
     assert!(start.elapsed() < window, "elapsed {:?}", start.elapsed());
 }
+
+#[tokio::test(start_paused = true)]
+async fn eventually_stops_at_window_when_probe_never_returns() {
+    let within = Duration::from_secs(1);
+    let start = Instant::now();
+
+    let result = eventually::<(), _, _>(within, std::future::pending).await;
+
+    let timeout = result.expect_err("probe hangs");
+    assert_eq!(start.elapsed(), within);
+    assert_eq!(timeout.observed.items().len(), 1);
+    assert_eq!(
+        timeout.observed.items()[0],
+        "probe still running at end of 1s window"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn eventually_keeps_last_fail_observation_when_later_probe_hangs() {
+    let calls = Rc::new(Cell::new(0_usize));
+    let within = Duration::from_secs(1);
+    let start = Instant::now();
+
+    let result = eventually::<(), _, _>(within, || {
+        calls.set(calls.get() + 1);
+        let n = calls.get();
+        async move {
+            if n < 3 {
+                Probe::Fail(observed_call(n))
+            } else {
+                std::future::pending().await
+            }
+        }
+    })
+    .await;
+
+    let timeout = result.expect_err("third probe hangs");
+    assert_eq!(start.elapsed(), within);
+    let items = timeout.observed.items();
+    assert_eq!(items.len(), 2, "{items:?}");
+    assert_eq!(items[0], "call 2");
+    assert_eq!(items[1], "probe still running at end of 1s window");
+}
+
+#[tokio::test(start_paused = true)]
+async fn throughout_is_ok_at_window_end_when_probe_hangs() {
+    let window = Duration::from_secs(1);
+    let start = Instant::now();
+
+    let result = throughout(window, std::future::pending).await;
+
+    result.expect("window passed without a failure");
+    assert_eq!(start.elapsed(), window);
+}

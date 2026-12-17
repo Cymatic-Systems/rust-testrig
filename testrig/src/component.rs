@@ -128,8 +128,9 @@ pub trait Component: Send + Sync + 'static {
     /// Called on every acquire. Build a container request, pass it to
     /// [`StartContext::run`] and turn the returned [`Running`](crate::Running)
     /// into a handle. For `Shared`, `run` finds the already running container
-    /// instead of starting a new one. Do one-time setup with image exec
-    /// hooks, not in `start`. Call `ctx.run` at most once.
+    /// instead of starting a new one. `start` runs on every acquire,
+    /// so one-time setup in it must be idempotent (a fast-path check plus a
+    /// lock); image exec hooks are another option. Call `ctx.run` at most once.
     ///
     /// ```ignore
     /// async fn start(&self, ctx: &mut StartContext) -> Result<Self::Handle, RigError> {
