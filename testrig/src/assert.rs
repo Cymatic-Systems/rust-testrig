@@ -138,6 +138,12 @@ pub struct Timeout {
 
 /// Poll `probe` every [`POLL_INTERVAL`] until it passes or `within` elapses.
 ///
+/// Each probe is capped by the time left in the window, so a probe that never
+/// returns cannot run past `within`. A probe that is ready at once still runs
+/// once, even with a zero window. When a probe is cut off, the [`Timeout`]
+/// holds the last failed observation plus a line "probe still running at end of
+/// `<within>` window".
+///
 /// # Errors
 ///
 /// Returns [`Timeout`] with the last observation when the window ends.
@@ -147,20 +153,33 @@ where
     Fut: Future<Output = Probe<T>>,
 {
     let start = Instant::now();
+    let mut last = Observed::default();
     loop {
-        let observed = match probe().await {
-            Probe::Pass(value) => return Ok(value),
-            Probe::Fail(observed) => observed,
+        let remaining = within.saturating_sub(start.elapsed());
+        let observed = match tokio::time::timeout(remaining, probe()).await {
+            Ok(Probe::Pass(value)) => return Ok(value),
+            Ok(Probe::Fail(observed)) => observed,
+            Err(_) => {
+                last.push(format!("probe still running at end of {within:?} window"));
+                return Err(Timeout {
+                    waited: start.elapsed(),
+                    observed: last,
+                });
+            }
         };
         let waited = start.elapsed();
         if waited >= within {
             return Err(Timeout { waited, observed });
         }
+        last = observed;
         tokio::time::sleep(POLL_INTERVAL.min(within.saturating_sub(waited))).await;
     }
 }
 
 /// Check `probe` for the whole `window`, for negative assertions.
+///
+/// Each probe is capped by the time left in the window. A probe still running
+/// when the window ends has not failed, so the window counts as held.
 ///
 /// # Errors
 ///
@@ -173,11 +192,16 @@ where
 {
     let start = Instant::now();
     loop {
-        if let Probe::Fail(observed) = probe().await {
-            return Err(Timeout {
-                waited: start.elapsed(),
-                observed,
-            });
+        let remaining = window.saturating_sub(start.elapsed());
+        match tokio::time::timeout(remaining, probe()).await {
+            Ok(Probe::Fail(observed)) => {
+                return Err(Timeout {
+                    waited: start.elapsed(),
+                    observed,
+                });
+            }
+            Ok(Probe::Pass(())) => {}
+            Err(_) => return Ok(()),
         }
         let waited = start.elapsed();
         if waited >= window {
