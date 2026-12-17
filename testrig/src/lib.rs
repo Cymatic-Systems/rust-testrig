@@ -30,6 +30,7 @@
 //! Status: pre-0.1, under construction.
 
 mod acquire;
+pub mod assert;
 mod component;
 mod config;
 mod docker;
