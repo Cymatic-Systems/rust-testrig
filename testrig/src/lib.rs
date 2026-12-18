@@ -27,12 +27,18 @@
 //! `TESTRIG_KEEP=on-failure` keeps a `Fresh` container when its test panics;
 //! see [`Lease`].
 //!
+//! # Conformance
+//!
+//! [`conformance::run`] is the shared suite every tool crate passes: start,
+//! readiness, slice isolation, release and reuse of a running shared container.
+//!
 //! Status: pre-0.1, under construction.
 
 mod acquire;
 pub mod assert;
 mod component;
 mod config;
+pub mod conformance;
 mod docker;
 mod error;
 mod key;
