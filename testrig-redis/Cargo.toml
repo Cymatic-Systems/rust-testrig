@@ -1,0 +1,19 @@
+[package]
+name = "testrig-redis"
+description = "Redis rig for testrig: one container, a key prefix per test."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+testrig = { path = "../testrig", version = "0.0.1" }
+redis = { version = "1.8", default-features = false, features = ["tokio-comp"] }
+tokio = { version = "1", features = ["rt", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

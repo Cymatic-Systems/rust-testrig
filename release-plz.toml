@@ -21,3 +21,9 @@ name = "testrig-kafka"
 version_group = "testrig"
 git_release_enable = false
 git_tag_enable = false
+
+[[package]]
+name = "testrig-redis"
+version_group = "testrig"
+git_release_enable = false
+git_tag_enable = false
