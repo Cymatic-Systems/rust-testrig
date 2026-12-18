@@ -2460,6 +2460,7 @@ name = "testrig-kafka"
 version = "0.0.1"
 dependencies = [
  "rdkafka",
+ "serde_json",
  "testrig",
  "tokio",
 ]
