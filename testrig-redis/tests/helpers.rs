@@ -30,7 +30,7 @@ async fn set_json_with_lease_stores_json_readable_by_raw_get() {
         .await
         .expect("set_json");
 
-    let raw = common::get(&lease.url(), &key).await.expect("key exists");
+    let raw = common::get(lease.url(), &key).await.expect("key exists");
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
     assert_eq!(parsed, json!({"a": 1}));
     lease.release().await.expect("release");
@@ -40,7 +40,7 @@ async fn set_json_with_lease_stores_json_readable_by_raw_get() {
 async fn set_json_with_raw_url_stores_json_readable_by_raw_get() {
     let lease = testrig::acquire(Redis::new()).await.expect("acquire");
     let key = lease.key("json-url");
-    let url = lease.url();
+    let url = lease.url().to_owned();
 
     set_json(url.as_str(), &key, &json!({"a": 1}))
         .await
@@ -64,7 +64,7 @@ async fn xadd_returns_ms_seq_id_and_fields_appear_in_xrange() {
     let (ms, seq) = id.split_once('-').expect("id is <ms>-<seq>");
     assert!(ms.parse::<u64>().is_ok(), "ms part numeric: {id}");
     assert!(seq.parse::<u64>().is_ok(), "seq part numeric: {id}");
-    let entries = xrange(&lease.url(), &stream).await;
+    let entries = xrange(lease.url(), &stream).await;
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].0, id);
     assert_eq!(
@@ -81,13 +81,13 @@ async fn xadd_returns_ms_seq_id_and_fields_appear_in_xrange() {
 async fn flush_slice_deletes_own_keys_and_spares_other_lease() {
     let lease = testrig::acquire(Redis::new()).await.expect("acquire");
     let other = testrig::acquire(Redis::new()).await.expect("acquire");
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let raw_key = lease.key("raw");
     let stream = lease.key("stream");
     let other_key = other.key("keep");
     common::set(&url, &raw_key, "v").await;
     xadd(&lease, &stream, &[("k", "v")]).await.expect("xadd");
-    common::set(&other.url(), &other_key, "keep").await;
+    common::set(other.url(), &other_key, "keep").await;
 
     flush_slice(&lease).await.expect("flush_slice");
 
@@ -95,7 +95,7 @@ async fn flush_slice_deletes_own_keys_and_spares_other_lease() {
     let left = common::scan_keys(&url, &pattern).await;
     assert_eq!(left.len(), 0, "keys left: {left:?}");
     assert_eq!(
-        common::get(&other.url(), &other_key).await.as_deref(),
+        common::get(other.url(), &other_key).await.as_deref(),
         Some("keep")
     );
     flush_slice(&lease)

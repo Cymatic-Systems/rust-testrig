@@ -17,35 +17,35 @@ const OP_TIMEOUT: Duration = Duration::from_secs(10);
 /// string for infrastructure testrig did not start.
 pub trait RedisTarget {
     /// The connection url.
-    fn redis_url(&self) -> String;
+    fn redis_url(&self) -> &str;
 }
 
 impl RedisTarget for RedisSlice {
-    fn redis_url(&self) -> String {
+    fn redis_url(&self) -> &str {
         self.url()
     }
 }
 
 impl RedisTarget for Lease<Redis> {
-    fn redis_url(&self) -> String {
+    fn redis_url(&self) -> &str {
         self.url()
     }
 }
 
 impl RedisTarget for str {
-    fn redis_url(&self) -> String {
-        self.to_string()
+    fn redis_url(&self) -> &str {
+        self
     }
 }
 
 impl RedisTarget for String {
-    fn redis_url(&self) -> String {
-        self.clone()
+    fn redis_url(&self) -> &str {
+        self.as_str()
     }
 }
 
 impl<T: RedisTarget + ?Sized> RedisTarget for &T {
-    fn redis_url(&self) -> String {
+    fn redis_url(&self) -> &str {
         (**self).redis_url()
     }
 }
@@ -63,7 +63,7 @@ pub async fn set_json(
 ) -> Result<(), BoxError> {
     let url = target.redis_url();
     let work = async {
-        let mut conn = connect(&url).await.map_err(|err| err.to_string())?;
+        let mut conn = connect(url).await.map_err(|err| err.to_string())?;
         redis::cmd("SET")
             .arg(key)
             .arg(value.to_string())
@@ -93,7 +93,7 @@ pub async fn xadd(
     }
     let url = target.redis_url();
     let work = async {
-        let mut conn = connect(&url).await.map_err(|err| err.to_string())?;
+        let mut conn = connect(url).await.map_err(|err| err.to_string())?;
         let mut cmd = redis::cmd("XADD");
         cmd.arg(stream).arg("*");
         for (field, value) in fields {
@@ -117,7 +117,7 @@ pub async fn xadd(
 pub async fn flush_slice(slice: &RedisSlice) -> Result<(), BoxError> {
     let url = slice.url();
     let work = async {
-        let mut conn = connect(&url).await.map_err(|err| err.to_string())?;
+        let mut conn = connect(url).await.map_err(|err| err.to_string())?;
         delete_prefixed(&mut conn, &slice.prefix).await
     };
     bounded(work)
@@ -218,7 +218,7 @@ mod tests {
     #[tokio::test]
     async fn flush_slice_to_unreachable_server_errs() {
         let slice = RedisSlice {
-            addr: "127.0.0.1:1".into(),
+            url: "redis://127.0.0.1:1".into(),
             prefix: "t:".into(),
         };
         let err = flush_slice(&slice).await.unwrap_err();

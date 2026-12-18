@@ -18,7 +18,7 @@ impl Conformance for Redis {
         let url = slice.url();
         let key = slice.key(&format!("conformance:{value}"));
         bounded(async {
-            let mut conn = connect(&url).await.map_err(|err| err.to_string())?;
+            let mut conn = connect(url).await.map_err(|err| err.to_string())?;
             redis::cmd("SET")
                 .arg(&key)
                 .arg(value)
@@ -34,7 +34,7 @@ impl Conformance for Redis {
         let url = slice.url();
         let pattern = format!("{}*", slice.prefix);
         bounded(async {
-            let mut conn = connect(&url).await.map_err(|err| err.to_string())?;
+            let mut conn = connect(url).await.map_err(|err| err.to_string())?;
             let mut values = Vec::new();
             let mut cursor: u64 = 0;
             loop {

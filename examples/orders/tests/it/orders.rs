@@ -37,7 +37,7 @@ async fn env() -> Result<Env, BoxError> {
         db_url: db.url().to_string(),
         kafka_bootstrap: kafka.bootstrap_servers().to_string(),
         topic: kafka.topic("orders"),
-        redis_url: cache.url(),
+        redis_url: cache.url().to_string(),
         redis_prefix: cache.prefix().to_string(),
     })
     .await?;
@@ -75,7 +75,7 @@ fn get_order(id: u32) -> Request<Body> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn order_emits_event() -> Result<(), BoxError> {
-    let env = Box::pin(env()).await?;
+    let env = env().await?;
 
     let (status, _) = send(&env.app, post_order(&json!({"id": 42, "sku": "abc"}))).await;
 
@@ -95,7 +95,7 @@ async fn order_emits_event() -> Result<(), BoxError> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn order_is_cached_on_read() -> Result<(), BoxError> {
-    let env = Box::pin(env()).await?;
+    let env = env().await?;
     execute(&env.db, "insert into orders values (42, 'abc')").await?;
 
     let (status, body) = send(&env.app, get_order(42)).await;
@@ -120,7 +120,7 @@ async fn order_is_cached_on_read() -> Result<(), BoxError> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_order_is_404_and_not_cached() -> Result<(), BoxError> {
-    let env = Box::pin(env()).await?;
+    let env = env().await?;
 
     let (status, _) = send(&env.app, get_order(999)).await;
 
@@ -131,7 +131,7 @@ async fn unknown_order_is_404_and_not_cached() -> Result<(), BoxError> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn bad_order_body_is_rejected() -> Result<(), BoxError> {
-    let env = Box::pin(env()).await?;
+    let env = env().await?;
 
     let (status, _) = send(&env.app, post_order(&json!({"sku": "abc"}))).await;
 

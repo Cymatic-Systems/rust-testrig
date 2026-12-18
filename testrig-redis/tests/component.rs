@@ -13,7 +13,7 @@ async fn fresh_lease_has_redis_url_and_answers_ping() {
     let lease = acquire_fresh(Redis::new()).await.unwrap();
 
     let pong: String = redis::cmd("PING")
-        .query_async(&mut conn(&lease.url()).await)
+        .query_async(&mut conn(lease.url()).await)
         .await
         .unwrap();
 
@@ -27,8 +27,8 @@ async fn two_leases_have_distinct_prefixes_and_isolated_values() {
     let a = acquire(Redis::new()).await.unwrap();
     let b = acquire(Redis::new()).await.unwrap();
 
-    set(&a.url(), &a.key("shared-name"), "from-a").await;
-    set(&b.url(), &b.key("shared-name"), "from-b").await;
+    set(a.url(), &a.key("shared-name"), "from-a").await;
+    set(b.url(), &b.key("shared-name"), "from-b").await;
 
     assert_ne!(a.prefix(), b.prefix());
     for prefix in [a.prefix(), b.prefix()] {
@@ -40,11 +40,11 @@ async fn two_leases_have_distinct_prefixes_and_isolated_values() {
     }
     assert_eq!(a.key("orders:1"), format!("{}orders:1", a.prefix()));
     assert_eq!(
-        get(&a.url(), &a.key("shared-name")).await.as_deref(),
+        get(a.url(), &a.key("shared-name")).await.as_deref(),
         Some("from-a")
     );
     assert_eq!(
-        get(&b.url(), &b.key("shared-name")).await.as_deref(),
+        get(b.url(), &b.key("shared-name")).await.as_deref(),
         Some("from-b")
     );
     a.release().await.unwrap();
@@ -55,7 +55,7 @@ async fn two_leases_have_distinct_prefixes_and_isolated_values() {
 async fn release_deletes_all_prefixed_keys_and_keeps_other_leases_keys() {
     let a = acquire(Redis::new()).await.unwrap();
     let b = acquire(Redis::new()).await.unwrap();
-    let url = a.url();
+    let url = a.url().to_owned();
     let (pa, pb) = (a.prefix().to_owned(), b.prefix().to_owned());
     set_many(&url, &pa, 1200).await;
     set(&url, &b.key("keep"), "kept").await;
@@ -87,7 +87,7 @@ async fn release_without_keys_returns_ok() {
 #[tokio::test(flavor = "multi_thread")]
 async fn release_after_container_removed_returns_slice_error_within_timeout() {
     let lease = acquire_fresh(Redis::new()).await.unwrap();
-    remove_container_serving(&docker(), &lease.url()).await;
+    remove_container_serving(&docker(), lease.url()).await;
 
     let start = Instant::now();
     let released = lease.release().await;
@@ -122,10 +122,10 @@ async fn second_lease_on_reused_container_can_set_and_get() {
     let first = acquire(Redis::new()).await.unwrap();
     let second = acquire(Redis::new()).await.unwrap();
 
-    set(&second.url(), &second.key("reuse"), "rv").await;
+    set(second.url(), &second.key("reuse"), "rv").await;
 
     assert_eq!(
-        get(&second.url(), &second.key("reuse")).await.as_deref(),
+        get(second.url(), &second.key("reuse")).await.as_deref(),
         Some("rv")
     );
     first.release().await.unwrap();
