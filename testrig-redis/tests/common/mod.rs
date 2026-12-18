@@ -151,3 +151,12 @@ pub(crate) async fn warm(url: &str) {
     let mut c = conn(url).await;
     let _: String = redis::cmd("PING").query_async(&mut c).await.expect("PING");
 }
+
+pub(crate) async fn del(url: &str, key: &str) {
+    let mut conn = conn(url).await;
+    let _: i64 = redis::cmd("DEL")
+        .arg(key)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+}

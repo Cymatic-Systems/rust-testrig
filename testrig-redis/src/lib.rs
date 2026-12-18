@@ -18,7 +18,8 @@
 //! slice or a plain url (`flush_slice` takes a slice only). Names are full key
 //! names: use `lease.key("orders:1")`. [`flush_slice`] deletes the same keys as
 //! `Lease::release`, but mid-test. [`mod@assert`] polls keys and streams until
-//! they match, and panics with a report of what it saw.
+//! they match (or, for `assert_key_absent`, until the key is gone), and panics
+//! with a report of what it saw.
 //!
 //! ```no_run
 //! use serde_json::json;

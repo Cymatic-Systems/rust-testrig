@@ -15,7 +15,7 @@ let key = lease.key("orders:1"); // t<id>:orders:1, yours alone
 ```
 
 Helpers (`set_json`, `xadd`, `flush_slice`) and polling assertions
-(`assert_key_exists`, `assert_key_expires_within`, `assert_stream_entry`):
+(`assert_key_exists`, `assert_key_absent`, `assert_key_expires_within`, `assert_stream_entry`):
 
 ```no_run
 use serde_json::json;

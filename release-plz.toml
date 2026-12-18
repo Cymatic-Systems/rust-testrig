@@ -1,7 +1,7 @@
 # Lockstep releases: every crate shares version_group = "testrig", so release-plz
 # bumps them all to one version. Each crate keeps its own changelog.
-# Every new crate added to the workspace MUST add a [[package]] entry with
-# version_group = "testrig".
+# Every published crate MUST add a [[package]] entry with version_group = "testrig".
+# Examples and other publish = false crates use release = false instead.
 # Only the testrig package makes the git tag and GitHub release, so tags do not collide.
 
 [[package]]
@@ -27,3 +27,7 @@ name = "testrig-redis"
 version_group = "testrig"
 git_release_enable = false
 git_tag_enable = false
+
+[[package]]
+name = "orders-example"
+release = false

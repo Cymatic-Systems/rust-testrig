@@ -44,6 +44,14 @@ pub struct KeyExists {
     within: Option<Duration>,
 }
 
+/// Builder from [`assert_key_absent`].
+#[must_use = "await it to run the assertion"]
+pub struct KeyAbsent {
+    url: String,
+    key: String,
+    within: Option<Duration>,
+}
+
 /// Builder from [`assert_key_expires_within`].
 #[must_use = "await it to run the assertion"]
 pub struct KeyExpires {
@@ -74,6 +82,19 @@ pub fn assert_key_exists(target: &(impl RedisTarget + ?Sized), key: &str) -> Key
         url: target.redis_url(),
         key: key.to_string(),
         matcher: None,
+        within: None,
+    }
+}
+
+/// Wait until `key` does not exist, else panic. It passes at the first read
+/// that finds the key missing (it does not require the key to stay missing),
+/// like `assert_table_empty` in testrig-postgres. A read error never passes.
+///
+/// `key` is the full key name, like `lease.key("orders:1")`.
+pub fn assert_key_absent(target: &(impl RedisTarget + ?Sized), key: &str) -> KeyAbsent {
+    KeyAbsent {
+        url: target.redis_url(),
+        key: key.to_string(),
         within: None,
     }
 }
@@ -133,6 +154,26 @@ impl IntoFuture for KeyExists {
         Box::pin(async move {
             let within = self.within.unwrap_or_else(default_timeout);
             key_exists(&self.url, &self.key, self.matcher.as_deref(), within).await;
+        })
+    }
+}
+
+impl KeyAbsent {
+    /// Use `within` instead of the default timeout.
+    pub fn within(mut self, within: Duration) -> Self {
+        self.within = Some(within);
+        self
+    }
+}
+
+impl IntoFuture for KeyAbsent {
+    type Output = ();
+    type IntoFuture = Pending;
+
+    fn into_future(self) -> Pending {
+        Box::pin(async move {
+            let within = self.within.unwrap_or_else(default_timeout);
+            key_absent(&self.url, &self.key, within).await;
         })
     }
 }
@@ -220,6 +261,28 @@ async fn key_exists(url: &str, key: &str, matcher: Option<&dyn Matcher<Value>>, 
             report = report.expected(format!("value {}", matcher.describe()));
         }
         report.timeout(timeout, "reads").fail();
+    }
+}
+
+async fn key_absent(url: &str, key: &str, within: Duration) {
+    let outcome = eventually(within, || async {
+        let mut observed = Observed::default();
+        match key_state(url, key).await {
+            Err(text) => observed.push(format!("error: {text}")),
+            Ok(KeyState::Missing) => return Probe::Pass(()),
+            Ok(KeyState::Other(kind)) => observed.push(format!("key={key:?} type={kind}")),
+            Ok(KeyState::Str(text)) => {
+                observed.push(format!("key={key:?} type=string value={}", truncate(&text)));
+            }
+        }
+        Probe::Fail(observed)
+    })
+    .await;
+    if let Err(timeout) = outcome {
+        Report::new("assert_key_absent", format!("key {key}"))
+            .expected("key does not exist")
+            .timeout(timeout, "reads")
+            .fail();
     }
 }
 

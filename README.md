@@ -16,6 +16,8 @@ One-off: `nix develop -c cargo test`. Tests need Docker running.
 
 Layout: `testrig/` is the core crate; tool crates (`testrig-kafka`, `testrig-postgres`, `testrig-redis`) will sit beside it in the same cargo workspace.
 
+Example: [`examples/orders`](examples/orders) is an axum app tested with all three rigs.
+
 ## Licence
 
 MIT
