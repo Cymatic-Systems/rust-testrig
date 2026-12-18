@@ -212,7 +212,7 @@ fn slice_err(text: String) -> RigError {
 }
 
 /// Readable text of a client error: the server's message, or the whole source chain.
-fn pg_err_text(err: &tokio_postgres::Error) -> String {
+pub(crate) fn pg_err_text(err: &tokio_postgres::Error) -> String {
     if let Some(db) = err.as_db_error() {
         return db.to_string();
     }
