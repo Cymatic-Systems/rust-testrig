@@ -90,9 +90,17 @@ pub struct Observed {
     items: Vec<String>,
     closest: Option<(usize, String)>,
     total: usize,
+    cutoff: Option<String>,
 }
 
 impl Observed {
+    /// Note that the last probe was cut off at the end of the window. Not an
+    /// item: it is not counted and does not push items out of the window.
+    #[must_use]
+    pub fn cutoff(&self) -> Option<&str> {
+        self.cutoff.as_deref()
+    }
+
     /// Rendered items, oldest first, at most [`MAX_OBSERVED`].
     #[must_use]
     pub fn items(&self) -> &[String] {
@@ -120,6 +128,23 @@ impl Observed {
         self.items.push(item.into());
     }
 
+    /// One-line summary: the last item, then the cut-off note, joined with `; `.
+    /// Empty when there is neither.
+    #[must_use]
+    pub fn last_summary(&self) -> String {
+        match (self.items.last(), &self.cutoff) {
+            (Some(item), Some(note)) => format!("{item}; {note}"),
+            (Some(item), None) => item.clone(),
+            (None, Some(note)) => note.clone(),
+            (None, None) => String::new(),
+        }
+    }
+
+    /// Set the cut-off note, shown after the items.
+    pub(crate) fn set_cutoff(&mut self, note: impl Into<String>) {
+        self.cutoff = Some(note.into());
+    }
+
     /// Mark the item at `idx` (index in the full sequence) as closest, with a mismatch note.
     /// The report shows the note only when that item is among the shown last 20.
     pub fn closest(&mut self, idx: usize, note: impl Into<String>) {
@@ -141,8 +166,8 @@ pub struct Timeout {
 /// Each probe is capped by the time left in the window, so a probe that never
 /// returns cannot run past `within`. A probe that is ready at once still runs
 /// once, even with a zero window. When a probe is cut off, the [`Timeout`]
-/// holds the last failed observation plus a line "probe still running at end of
-/// `<within>` window".
+/// holds the last failed observation plus a cut-off note "probe still running
+/// at end of `<within>` window" (see [`Observed::cutoff`]).
 ///
 /// # Errors
 ///
@@ -160,7 +185,7 @@ where
             Ok(Probe::Pass(value)) => return Ok(value),
             Ok(Probe::Fail(observed)) => observed,
             Err(_) => {
-                last.push(format!("probe still running at end of {within:?} window"));
+                last.set_cutoff(format!("probe still running at end of {within:?} window"));
                 return Err(Timeout {
                     waited: start.elapsed(),
                     observed: last,
@@ -397,20 +422,23 @@ impl Report {
             let obs = &t.observed;
             if obs.total == 0 {
                 let _ = write!(out, "\n  observed 0 {noun}");
-                return out;
-            }
-            let _ = write!(out, "\n  observed {} {noun}:", obs.total);
-            let hidden = obs.total.saturating_sub(obs.items.len());
-            if hidden > 0 {
-                let _ = write!(out, "\n    ... {hidden} earlier {noun} not shown");
-            }
-            let first = hidden;
-            for (offset, item) in obs.items.iter().enumerate() {
-                let i = first + offset;
-                let _ = write!(out, "\n    #{i} {item}");
-                if let Some((_, note)) = obs.closest.as_ref().filter(|(idx, _)| *idx == i) {
-                    let _ = write!(out, "  <- closest: {note}");
+            } else {
+                let _ = write!(out, "\n  observed {} {noun}:", obs.total);
+                let hidden = obs.total.saturating_sub(obs.items.len());
+                if hidden > 0 {
+                    let _ = write!(out, "\n    ... {hidden} earlier {noun} not shown");
                 }
+                let first = hidden;
+                for (offset, item) in obs.items.iter().enumerate() {
+                    let i = first + offset;
+                    let _ = write!(out, "\n    #{i} {item}");
+                    if let Some((_, note)) = obs.closest.as_ref().filter(|(idx, _)| *idx == i) {
+                        let _ = write!(out, "  <- closest: {note}");
+                    }
+                }
+            }
+            if let Some(note) = &obs.cutoff {
+                let _ = write!(out, "\n    {note}");
             }
         }
         out
@@ -441,6 +469,20 @@ mod tests {
         assert_eq!(observed.items().len(), MAX_OBSERVED);
         assert_eq!(observed.items().first().unwrap(), "5");
         assert_eq!(observed.items().last().unwrap(), "24");
+    }
+
+    #[test]
+    fn last_summary_joins_last_item_and_cutoff() {
+        let mut observed = Observed::default();
+        assert_eq!(observed.last_summary(), "");
+        observed.set_cutoff("cut");
+        assert_eq!(observed.last_summary(), "cut");
+        observed.push("a");
+        observed.push("b");
+        assert_eq!(observed.last_summary(), "b; cut");
+        let mut no_note = Observed::default();
+        no_note.push("a");
+        assert_eq!(no_note.last_summary(), "a");
     }
 
     fn timeout_of(items: &[&str]) -> Timeout {

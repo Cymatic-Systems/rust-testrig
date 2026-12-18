@@ -284,7 +284,7 @@ where
     })
     .await;
     outcome.map_err(|Timeout { waited, observed }| {
-        let last = observed.items().last().map_or("", String::as_str);
+        let last = observed.last_summary();
         format!("{what} after {waited:?}: {last}")
     })
 }
