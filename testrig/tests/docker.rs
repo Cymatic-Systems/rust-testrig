@@ -108,27 +108,30 @@ impl Drop for Cleanup {
 
 /// Force-remove every container carrying this key's label.
 async fn cleanup(key: &str) {
-    let docker = docker();
-    for id in ids_for_key(&docker, key).await {
+    // no panics here: this runs in Drop, maybe while unwinding
+    let docker = match Docker::connect_with_defaults() {
+        Ok(docker) => docker,
+        Err(err) => return eprintln!("cleanup: cannot connect to docker: {err}"),
+    };
+    let ids = match ids_for_key(&docker, key).await {
+        Ok(ids) => ids,
+        Err(err) => return eprintln!("cleanup: cannot list containers: {err}"),
+    };
+    for id in ids {
         let options = RemoveContainerOptionsBuilder::new().force(true).build();
         // already-gone containers are fine
         let _ = docker.remove_container(&id, Some(options)).await;
     }
 }
 
-async fn ids_for_key(docker: &Docker, key: &str) -> Vec<String> {
+async fn ids_for_key(docker: &Docker, key: &str) -> Result<Vec<String>, BollardError> {
     let filters = HashMap::from([("label".to_owned(), vec![format!("testrig.key={key}")])]);
     let options = ListContainersOptionsBuilder::new()
         .all(true)
         .filters(&filters)
         .build();
-    docker
-        .list_containers(Some(options))
-        .await
-        .expect("list containers")
-        .into_iter()
-        .filter_map(|c| c.id)
-        .collect()
+    let containers = docker.list_containers(Some(options)).await?;
+    Ok(containers.into_iter().filter_map(|c| c.id).collect())
 }
 
 fn is_not_found(err: &BollardError) -> bool {
@@ -202,7 +205,13 @@ async fn shared_concurrent_acquires_start_one_container() {
 
     let first_id = leases[0].handle().id().to_owned();
     assert!(leases.iter().all(|l| l.handle().id() == first_id));
-    assert_eq!(ids_for_key(&docker(), &key).await.len(), 1);
+    assert_eq!(
+        ids_for_key(&docker(), &key)
+            .await
+            .expect("list containers")
+            .len(),
+        1
+    );
 
     drop(leases);
 }
