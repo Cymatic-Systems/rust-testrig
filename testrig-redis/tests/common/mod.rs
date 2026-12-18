@@ -1,4 +1,5 @@
 //! Shared helpers for the redis integration tests.
+#![allow(dead_code, reason = "each test binary uses a subset of these helpers")]
 
 use std::collections::HashMap;
 
@@ -97,4 +98,56 @@ pub(crate) async fn remove_container_serving(docker: &Docker, url: &str) {
         .remove_container(&id, Some(options))
         .await
         .expect("remove container");
+}
+
+/// `EXPIRE key secs`.
+pub(crate) async fn expire(url: &str, key: &str, secs: i64) {
+    let mut c = conn(url).await;
+    let _: bool = c.expire(key, secs).await.expect("EXPIRE");
+}
+
+/// `HSET key field value`.
+pub(crate) async fn hset(url: &str, key: &str, field: &str, value: &str) {
+    let mut c = conn(url).await;
+    let _: i64 = c.hset(key, field, value).await.expect("HSET");
+}
+
+/// `XADD stream * field value ...` with raw string fields.
+pub(crate) async fn xadd_raw(url: &str, stream: &str, fields: &[(&str, &str)]) {
+    let mut cmd = redis::cmd("XADD");
+    cmd.arg(stream).arg("*");
+    for (f, v) in fields {
+        cmd.arg(f).arg(v);
+    }
+    let _: String = cmd.query_async(&mut conn(url).await).await.expect("XADD");
+}
+
+/// `SET key <bytes>`, for values that are not UTF-8.
+pub(crate) async fn set_bytes(url: &str, key: &str, value: &[u8]) {
+    let mut c = conn(url).await;
+    let () = redis::cmd("SET")
+        .arg(key)
+        .arg(value)
+        .query_async(&mut c)
+        .await
+        .expect("SET bytes");
+}
+
+/// `XADD stream * field <bytes>`, for values that are not UTF-8.
+pub(crate) async fn xadd_bytes(url: &str, stream: &str, field: &str, value: &[u8]) {
+    let mut c = conn(url).await;
+    let _: String = redis::cmd("XADD")
+        .arg(stream)
+        .arg("*")
+        .arg(field)
+        .arg(value)
+        .query_async(&mut c)
+        .await
+        .expect("XADD bytes");
+}
+
+/// One connection and PING, so a later assertion does not pay connect time.
+pub(crate) async fn warm(url: &str) {
+    let mut c = conn(url).await;
+    let _: String = redis::cmd("PING").query_async(&mut c).await.expect("PING");
 }
