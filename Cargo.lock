@@ -2561,6 +2561,7 @@ name = "testrig-redis"
 version = "0.0.1"
 dependencies = [
  "redis",
+ "serde_json",
  "testrig",
  "tokio",
 ]

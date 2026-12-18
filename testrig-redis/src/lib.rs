@@ -12,6 +12,31 @@
 //! use [`RedisSlice::key`] for channel names too. Other images that speak Redis
 //! (for example `.repository("valkey/valkey")`) should work, but are untested.
 //!
+//! # Helpers and assertions
+//!
+//! [`set_json`], [`xadd`] and [`flush_slice`] run commands against a lease, a
+//! slice or a plain url (`flush_slice` takes a slice only). Names are full key
+//! names: use `lease.key("orders:1")`. [`flush_slice`] deletes the same keys as
+//! `Lease::release`, but mid-test. [`mod@assert`] polls keys and streams until
+//! they match, and panics with a report of what it saw.
+//!
+//! ```no_run
+//! use serde_json::json;
+//! use testrig::acquire;
+//! use testrig::assert::json_subset;
+//! use testrig_redis::{Redis, assert::assert_key_exists, set_json};
+//!
+//! # async fn demo() -> Result<(), testrig::BoxError> {
+//! let lease = acquire(Redis::new()).await?;
+//! let key = lease.key("orders:1");
+//! set_json(&lease, &key, &json!({"status": "placed", "total": 5})).await?;
+//! assert_key_exists(&lease, &key)
+//!     .with_value(json_subset(json!({"status": "placed"})))
+//!     .await;
+//! # Ok(())
+//! # }
+//! ```
+//!
 //! # Cleanup
 //!
 //! `Lease::release` deletes every key that starts with the test's prefix, also
@@ -21,8 +46,11 @@
 //!
 #![doc = include_str!("../README.md")]
 
+pub mod assert;
 mod component;
 mod handle;
+mod helpers;
 
 pub use component::Redis;
 pub use handle::{RedisHandle, RedisSlice};
+pub use helpers::{RedisTarget, flush_slice, set_json, xadd};
