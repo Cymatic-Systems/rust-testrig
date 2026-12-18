@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["testrig", "testrig-postgres", "testrig-kafka", "testrig-redis"]
+members = ["testrig", "testrig-postgres", "testrig-kafka", "testrig-redis", "examples/orders"]
 
 [workspace.package]
 version = "0.0.1"

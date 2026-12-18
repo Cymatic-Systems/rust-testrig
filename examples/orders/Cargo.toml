@@ -1,0 +1,29 @@
+[package]
+name = "orders-example"
+description = "Example app (axum, Postgres, Kafka, Redis) tested with testrig."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = "0.8"
+rdkafka = { version = "0.40", features = ["cmake-build"] }
+redis = { version = "1.8", default-features = false, features = ["tokio-comp"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt"] }
+tokio-postgres = "0.7"
+
+[dev-dependencies]
+testrig = { path = "../../testrig" }
+testrig-kafka = { path = "../../testrig-kafka" }
+testrig-postgres = { path = "../../testrig-postgres" }
+testrig-redis = { path = "../../testrig-redis" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }

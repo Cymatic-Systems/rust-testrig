@@ -4,12 +4,14 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{expire, hset, set, warm, xadd_raw};
+use common::{del, expire, hset, set, warm, xadd_raw};
 use serde_json::{Value, json};
 use testrig::acquire;
 use testrig::assert::json_subset;
 use testrig_redis::Redis;
-use testrig_redis::assert::{assert_key_exists, assert_key_expires_within, assert_stream_entry};
+use testrig_redis::assert::{
+    assert_key_absent, assert_key_exists, assert_key_expires_within, assert_stream_entry,
+};
 
 const SHORT: Duration = Duration::from_millis(500);
 const LONG: Duration = Duration::from_secs(5);
@@ -82,6 +84,49 @@ async fn key_exists_panics_for_missing_key_with_report() {
     assert!(text.contains(&format!("key {key}")), "{text}");
     assert!(text.contains("key exists"), "{text}");
     assert!(text.contains("missing"), "{text}");
+    lease.release().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn key_absent_passes_for_missing_key() {
+    let lease = acquire(Redis::new()).await.unwrap();
+
+    assert_key_absent(&lease, &lease.key("nope")).await;
+
+    lease.release().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn key_absent_panics_naming_key_and_value_when_key_stays() {
+    let lease = acquire(Redis::new()).await.unwrap();
+    let (url, key) = (lease.url(), lease.key("stays"));
+    set(&url, &key, "still-here").await;
+    let k = key.clone();
+
+    let text = panic_text(async move {
+        assert_key_absent(url.as_str(), &k).within(SHORT).await;
+    })
+    .await;
+
+    assert!(text.contains("assert_key_absent"), "{text}");
+    assert!(text.contains(&format!("key {key}")), "{text}");
+    assert!(text.contains("still-here"), "{text}");
+    lease.release().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn key_absent_passes_when_key_is_deleted_300ms_later() {
+    let lease = acquire(Redis::new()).await.unwrap();
+    let (url, key) = (lease.url(), lease.key("going"));
+    set(&url, &key, "v").await;
+    let (u, k) = (url.clone(), key.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(LATER).await;
+        del(&u, &k).await;
+    });
+
+    assert_key_absent(&lease, &key).within(LONG).await;
+
     lease.release().await.unwrap();
 }
 
@@ -297,6 +342,14 @@ async fn unreachable_server_panics_with_error_in_report_in_time() {
     let started = Instant::now();
     let text = panic_text(async move {
         assert_key_exists(url, "k").within(SHORT).await;
+    })
+    .await;
+    assert!(text.contains("error:"), "{text}");
+    assert!(started.elapsed() < bound, "took {:?}", started.elapsed());
+
+    let started = Instant::now();
+    let text = panic_text(async move {
+        assert_key_absent(url, "k").within(SHORT).await;
     })
     .await;
     assert!(text.contains("error:"), "{text}");
