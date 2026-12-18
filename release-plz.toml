@@ -9,3 +9,9 @@ name = "testrig"
 version_group = "testrig"
 git_tag_name = "v{{ version }}"
 git_release_enable = true
+
+[[package]]
+name = "testrig-postgres"
+version_group = "testrig"
+git_release_enable = false
+git_tag_enable = false
