@@ -20,7 +20,7 @@ const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Longest a release may take, connecting and deleting together.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Keys asked for per SCAN step.
-const SCAN_COUNT: usize = 500;
+pub(crate) const SCAN_COUNT: usize = 500;
 
 /// Redis component: one container of a `redis` image tag.
 #[derive(Clone, Debug)]

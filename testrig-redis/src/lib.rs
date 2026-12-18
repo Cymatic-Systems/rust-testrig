@@ -37,6 +37,8 @@
 //! # }
 //! ```
 //!
+//! This crate passes `testrig::conformance::run`.
+//!
 //! # Cleanup
 //!
 //! `Lease::release` deletes every key that starts with the test's prefix, also
@@ -48,6 +50,7 @@
 
 pub mod assert;
 mod component;
+mod conformance;
 mod handle;
 mod helpers;
 

@@ -48,6 +48,7 @@
 
 pub mod assert;
 mod component;
+mod conformance;
 mod handle;
 pub mod helpers;
 mod reader;

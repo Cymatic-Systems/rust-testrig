@@ -125,7 +125,7 @@ pub async fn flush_slice(slice: &RedisSlice) -> Result<(), BoxError> {
         .map_err(|text| format!("flush_slice: {text}").into())
 }
 
-async fn bounded<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
+pub(crate) async fn bounded<T>(work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
     tokio::time::timeout(OP_TIMEOUT, work)
         .await
         .unwrap_or_else(|_| Err("timed out".to_string()))
