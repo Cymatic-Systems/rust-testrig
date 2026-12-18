@@ -276,12 +276,14 @@ async fn stream_report_shows_last_20_of_25_and_missing_stream_names_stream() {
     })
     .await;
 
-    let last_id = format!("id={}", ids[24]);
-    assert!(text.contains(&last_id), "{text}");
+    assert!(text.contains("observed 25 entries"), "{text}");
+    assert!(text.contains("5 earlier entries not shown"), "{text}");
+    for shown in &ids[5..] {
+        assert!(text.contains(&format!("id={shown} ")), "{text}");
+    }
     for first in &ids[..5] {
         assert!(!text.contains(&format!("id={first} ")), "{text}");
     }
-    assert!(text.contains("not shown"), "{text}");
     assert!(missing.contains(&format!("stream {gone}")), "{missing}");
     lease.release().await.unwrap();
 }

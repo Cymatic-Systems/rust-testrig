@@ -125,10 +125,10 @@ async fn eventually_stops_at_window_when_probe_never_returns() {
 
     let timeout = result.expect_err("probe hangs");
     assert_eq!(start.elapsed(), within);
-    assert_eq!(timeout.observed.items().len(), 1);
+    assert_eq!(timeout.observed.items(), [] as [String; 0]);
     assert_eq!(
-        timeout.observed.items()[0],
-        "probe still running at end of 1s window"
+        timeout.observed.cutoff(),
+        Some("probe still running at end of 1s window")
     );
 }
 
@@ -154,9 +154,12 @@ async fn eventually_keeps_last_fail_observation_when_later_probe_hangs() {
     let timeout = result.expect_err("third probe hangs");
     assert_eq!(start.elapsed(), within);
     let items = timeout.observed.items();
-    assert_eq!(items.len(), 2, "{items:?}");
+    assert_eq!(items.len(), 1, "{items:?}");
     assert_eq!(items[0], "call 2");
-    assert_eq!(items[1], "probe still running at end of 1s window");
+    assert_eq!(
+        timeout.observed.cutoff(),
+        Some("probe still running at end of 1s window")
+    );
 }
 
 #[tokio::test(start_paused = true)]
