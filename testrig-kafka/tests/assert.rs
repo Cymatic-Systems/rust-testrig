@@ -15,6 +15,26 @@ use testrig_kafka::assert::{
 use testrig_kafka::{Kafka, create_topic, produce, produce_json};
 
 const SHORT: Duration = Duration::from_millis(500);
+/// For failing assertions whose report must list records the consumer first
+/// has to read: leaves room on a loaded machine.
+const REPORT_WINDOW: Duration = Duration::from_secs(2);
+
+/// A producer that has already connected: it sent one record to `warm_topic`
+/// and got the ack. Timing tests use it so a cold connect cannot delay them.
+async fn warm_producer(bootstrap: &str, warm_topic: &str) -> FutureProducer {
+    let producer: FutureProducer = ClientConfig::new()
+        .set("bootstrap.servers", bootstrap)
+        .set("message.timeout.ms", "10000")
+        .create()
+        .unwrap();
+    send(&producer, warm_topic, "warm").await;
+    producer
+}
+
+async fn send(producer: &FutureProducer, topic: &str, key: &str) {
+    let record = FutureRecord::to(topic).key(key).payload("v");
+    producer.send(record, Duration::ZERO).await.unwrap();
+}
 
 /// Run `fut` on its own task and return its panic text.
 async fn panic_text(fut: impl Future<Output = ()> + Send + 'static) -> String {
@@ -172,7 +192,7 @@ async fn failure_report_names_topic_expectations_records_and_closest() {
         assert_record_created(bootstrap.as_str(), &t)
             .with_key("k")
             .with_value(json_subset(json!({"status": "placed"})))
-            .within(SHORT)
+            .within(REPORT_WINDOW)
             .await;
     })
     .await;
@@ -205,7 +225,7 @@ async fn report_with_25_records_shows_count_and_hidden_remainder() {
     let text = panic_text(async move {
         assert_record_created(bootstrap.as_str(), &t)
             .with_key("nope")
-            .within(SHORT)
+            .within(REPORT_WINDOW)
             .await;
     })
     .await;
@@ -349,7 +369,7 @@ async fn records_in_order_panics_for_c_b_a_and_names_keys() {
 
     let text = panic_text(async move {
         assert_records_in_order(bootstrap.as_str(), &t, &["a", "b", "c"])
-            .within(SHORT)
+            .within(REPORT_WINDOW)
             .await;
     })
     .await;
@@ -365,17 +385,23 @@ async fn records_in_order_panics_for_c_b_a_and_names_keys() {
 async fn no_record_fails_when_a_record_arrives_mid_window() {
     let lease = acquire(Kafka::new()).await.unwrap();
     let topic = lease.topic("orders");
-    let (bootstrap, t) = (lease.bootstrap_servers().to_owned(), topic.clone());
-    tokio::spawn(async move {
+    // A connected producer, so only the sleep decides when the record lands.
+    let producer = warm_producer(lease.bootstrap_servers(), &lease.topic("warm")).await;
+    let t = topic.clone();
+    let sender = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(300)).await;
-        produce(bootstrap.as_str(), &t, "late", "v").await.unwrap();
+        send(&producer, &t, "late").await;
+        tokio::task::spawn_blocking(move || drop(producer))
+            .await
+            .unwrap();
     });
     let (bootstrap, t) = (lease.bootstrap_servers().to_owned(), topic);
 
     let text = panic_text(async move {
-        assert_no_record_within(bootstrap.as_str(), &t, Duration::from_millis(1500)).await;
+        assert_no_record_within(bootstrap.as_str(), &t, Duration::from_secs(3)).await;
     })
     .await;
+    sender.await.unwrap();
 
     assert!(text.contains("failed within"), "{text}");
     assert!(text.contains(r#"key="late""#), "{text}");
@@ -438,11 +464,12 @@ async fn busy_topic_still_finds_and_rejects_the_key_produced_once() {
                 .unwrap();
         })
     };
+    let warm = Arc::new(warm_producer(lease.bootstrap_servers(), &lease.topic("warm")).await);
     let produce_later = |key: &'static str| {
-        let (bootstrap, t) = (lease.bootstrap_servers().to_owned(), topic.clone());
+        let (producer, t) = (Arc::clone(&warm), topic.clone());
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(1)).await;
-            produce(bootstrap.as_str(), &t, key, "v").await.unwrap();
+            send(&producer, &t, key).await;
         })
     };
 
@@ -453,11 +480,11 @@ async fn busy_topic_still_finds_and_rejects_the_key_produced_once() {
         .within(Duration::from_secs(6))
         .await;
 
-    // The key arrives mid-window of a 2.5s negative check.
+    // The key arrives mid-window of a 4s negative check.
     produce_later("forbidden");
     let (bootstrap, t) = (lease.bootstrap_servers().to_owned(), topic.clone());
     let text = panic_text(async move {
-        assert_no_record_within(bootstrap.as_str(), &t, Duration::from_millis(2500))
+        assert_no_record_within(bootstrap.as_str(), &t, Duration::from_secs(4))
             .with_key("forbidden")
             .await;
     })

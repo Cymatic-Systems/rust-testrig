@@ -20,7 +20,9 @@
 //!
 //! [`assert_no_record_within`] waits its whole window. Windows under about
 //! 300 ms are best effort: it panics with `could not read topic` when the
-//! broker has not answered a metadata request in that time.
+//! broker has not answered a metadata request in that time. A record produced
+//! in the last few hundred ms of the window may not be fetched before it
+//! closes, so it may not count: leave margin after the action under test.
 
 use std::future::{Future, IntoFuture};
 use std::pin::Pin;
@@ -228,6 +230,10 @@ pub fn assert_record_created(target: &(impl KafkaTarget + ?Sized), topic: &str) 
 
 /// Check that no record of `topic` matches for the whole `window`, else
 /// panic. Records that are already in the topic count.
+///
+/// A record produced in the last few hundred ms of the window may not be
+/// fetched before it closes, so it may not count: leave margin after the
+/// action under test.
 pub fn assert_no_record_within(
     target: &(impl KafkaTarget + ?Sized),
     topic: &str,
