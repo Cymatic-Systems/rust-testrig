@@ -11,6 +11,12 @@
 //! for how statements are grouped). A team that uses a migration tool can skip
 //! [`Postgres::migrations`] and run the tool against the slice url instead.
 //!
+//! # Helpers and assertions
+//!
+//! [`execute`], [`seed_from_file`] and [`truncate_all`] run SQL against a
+//! lease, a slice or a plain url. [`mod@assert`] polls table contents until they
+//! match, and panics with a report of the last observed rows.
+//!
 //! # Cleanup
 //!
 //! `Lease::release` drops the test's database and ends its open connections.
@@ -22,8 +28,11 @@
 //!
 #![doc = include_str!("../README.md")]
 
+pub mod assert;
 mod component;
 mod handle;
+pub mod helpers;
 
 pub use component::Postgres;
 pub use handle::{PgHandle, PgSlice};
+pub use helpers::{PgTarget, execute, seed_from_file, truncate_all};

@@ -1684,6 +1684,8 @@ dependencies = [
  "bytes",
  "fallible-iterator",
  "postgres-protocol",
+ "serde_core",
+ "serde_json",
 ]
 
 [[package]]
@@ -2368,6 +2370,7 @@ dependencies = [
 name = "testrig-postgres"
 version = "0.0.1"
 dependencies = [
+ "serde_json",
  "testrig",
  "tokio",
  "tokio-postgres",
