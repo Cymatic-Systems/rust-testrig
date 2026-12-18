@@ -26,24 +26,26 @@
 //! must return a component with the same key every call: the suite acquires
 //! the shared container again at the end and fails the `reuse` check otherwise.
 //!
-//! Methods that never await trip `clippy::unused_async_trait_impl` as plain
-//! `async fn`. Return `impl Future` with an `async move` block instead, as
-//! below. When the body uses none of the arguments, clippy's
-//! `manual_async_fn` asks for plain `async fn`; allow
-//! `unused_async_trait_impl` there.
+//! Write the methods as plain `async fn`; the trait's `impl Future + Send`
+//! return accepts them. A method that never awaits trips
+//! `clippy::unused_async_trait_impl` under pedantic: add
+//! `#[allow(clippy::unused_async_trait_impl, reason = "the trait method is async")]`
+//! on it. A body that is only an `async move` block behind an
+//! `-> impl Future` signature trips `clippy::manual_async_fn` instead.
+//! See `testrig-redis/src/conformance.rs` for a real impl.
 //!
 //! ```ignore
 //! impl Conformance for Redis {
 //!     fn component() -> Self {
-//!         Redis::default()
+//!         Redis::new()
 //!     }
 //!
-//!     fn write(slice: &RedisSlice, value: &str) -> impl Future<Output = Result<(), BoxError>> + Send {
-//!         async move { Ok(slice.rpush("items", value).await?) }
+//!     async fn write(slice: &RedisSlice, value: &str) -> Result<(), BoxError> {
+//!         // store `value` in the slice
 //!     }
 //!
-//!     fn read(slice: &RedisSlice) -> impl Future<Output = Result<Vec<String>, BoxError>> + Send {
-//!         async move { Ok(slice.lrange("items").await?) }
+//!     async fn read(slice: &RedisSlice) -> Result<Vec<String>, BoxError> {
+//!         // return everything stored in the slice
 //!     }
 //! }
 //!
@@ -116,7 +118,8 @@ pub async fn run<T: Conformance>() {
     read_until_seen::<T>("isolation", timeout, &a, &marker_a).await;
     read_until_seen::<T>("isolation", timeout, &b, &marker_b).await;
     // both markers are visible to their own slice now: read again and check
-    // that neither slice also shows the other's
+    // that neither slice also shows the other's. b's marker is written last,
+    // so an in-order reader of a shared log must pass a's marker to see it.
     let seen_a = read_until_seen::<T>("isolation", timeout, &a, &marker_a).await;
     let seen_b = read_until_seen::<T>("isolation", timeout, &b, &marker_b).await;
     if seen_a.contains(&marker_b) {

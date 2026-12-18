@@ -1,5 +1,5 @@
 One Kafka broker (`KRaft`, no `ZooKeeper`), one topic prefix per test. Works with
-any client through the bootstrap servers.
+any client through the bootstrap servers. Passes `testrig::conformance::run`.
 
 ```no_run
 use testrig::acquire;

@@ -17,6 +17,8 @@
 //! lease, a slice or a plain url. [`mod@assert`] polls table contents until they
 //! match, and panics with a report of the last observed rows.
 //!
+//! [`Postgres`] passes `testrig::conformance::run`.
+//!
 //! # Cleanup
 //!
 //! `Lease::release` drops the test's database and ends its open connections.
@@ -30,6 +32,7 @@
 
 pub mod assert;
 mod component;
+mod conformance;
 mod handle;
 pub mod helpers;
 
