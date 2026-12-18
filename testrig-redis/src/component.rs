@@ -82,14 +82,13 @@ impl Component for Redis {
     async fn start(&self, ctx: &mut StartContext) -> Result<RedisHandle, RigError> {
         let running = ctx.run(self.request()).await?;
         let handle = RedisHandle {
-            addr: running.address(6379)?,
+            url: redis_url_for(&running.address(6379)?),
         };
         let image = running.image().to_string();
         let log_tail = format!("(see docker logs {})", running.id());
         // The log line says the server is up; make sure a client gets an
         // answer through the mapped port too.
         let url = handle.url();
-        let url = url.as_str();
         retry(
             ctx.start_timeout(),
             "redis not answering PING",
@@ -107,7 +106,7 @@ impl Component for Redis {
     #[allow(clippy::unused_async_trait_impl, reason = "the trait method is async")]
     async fn slice(&self, handle: &RedisHandle, id: &SliceId) -> Result<RedisSlice, RigError> {
         Ok(RedisSlice {
-            addr: handle.addr.clone(),
+            url: handle.url.clone(),
             prefix: format!("t{id}:"),
         })
     }
@@ -115,7 +114,7 @@ impl Component for Redis {
     async fn release(&self, slice: RedisSlice) -> Result<(), RigError> {
         let url = slice.url();
         let work = async {
-            let mut conn = connect(&url).await.map_err(|err| err.to_string())?;
+            let mut conn = connect(url).await.map_err(|err| err.to_string())?;
             delete_prefixed(&mut conn, &slice.prefix).await
         };
         tokio::time::timeout(RELEASE_TIMEOUT, work)
@@ -123,6 +122,11 @@ impl Component for Redis {
             .unwrap_or_else(|_| Err("timed out deleting keys".to_string()))
             .map_err(|text| RigError::Slice(text.into()))
     }
+}
+
+/// `addr` is `host:port`, IPv6 hosts bracketed.
+fn redis_url_for(addr: &str) -> String {
+    format!("redis://{addr}")
 }
 
 async fn ping(url: &str) -> Result<(), String> {
@@ -192,4 +196,15 @@ where
         let last = observed.last_summary();
         format!("{what} after {waited:?}: {last}")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redis_url_for;
+
+    #[test]
+    fn url_has_scheme_and_keeps_ipv6_brackets() {
+        assert_eq!(redis_url_for("127.0.0.1:6379"), "redis://127.0.0.1:6379");
+        assert_eq!(redis_url_for("[::1]:6379"), "redis://[::1]:6379");
+    }
 }

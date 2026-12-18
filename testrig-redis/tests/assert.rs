@@ -32,7 +32,7 @@ async fn panic_text(fut: impl Future<Output = ()> + Send + 'static) -> String {
 async fn key_exists_passes_for_key_set_before_the_call() {
     let lease = acquire(Redis::new()).await.unwrap();
     let key = lease.key("a");
-    set(&lease.url(), &key, "v").await;
+    set(lease.url(), &key, "v").await;
 
     assert_key_exists(&lease, &key).await;
 
@@ -42,7 +42,7 @@ async fn key_exists_passes_for_key_set_before_the_call() {
 #[tokio::test(flavor = "multi_thread")]
 async fn key_exists_passes_when_key_appears_300ms_later() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let (url, key) = (lease.url(), lease.key("later"));
+    let (url, key) = (lease.url().to_owned(), lease.key("later"));
     warm(&url).await;
     let (u, k) = (url.clone(), key.clone());
     tokio::spawn(async move {
@@ -58,7 +58,7 @@ async fn key_exists_passes_when_key_appears_300ms_later() {
 #[tokio::test(flavor = "multi_thread")]
 async fn key_exists_works_with_raw_url_string() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let key = lease.key("raw");
     set(&url, &key, "v").await;
 
@@ -70,7 +70,7 @@ async fn key_exists_works_with_raw_url_string() {
 #[tokio::test(flavor = "multi_thread")]
 async fn key_exists_panics_for_missing_key_with_report() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let key = lease.key("nope");
     warm(&url).await;
     let k = key.clone();
@@ -99,7 +99,7 @@ async fn key_absent_passes_for_missing_key() {
 #[tokio::test(flavor = "multi_thread")]
 async fn key_absent_panics_naming_key_and_value_when_key_stays() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let (url, key) = (lease.url(), lease.key("stays"));
+    let (url, key) = (lease.url().to_owned(), lease.key("stays"));
     set(&url, &key, "still-here").await;
     let k = key.clone();
 
@@ -117,7 +117,7 @@ async fn key_absent_panics_naming_key_and_value_when_key_stays() {
 #[tokio::test(flavor = "multi_thread")]
 async fn key_absent_passes_when_key_is_deleted_300ms_later() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let (url, key) = (lease.url(), lease.key("going"));
+    let (url, key) = (lease.url().to_owned(), lease.key("going"));
     set(&url, &key, "v").await;
     let (u, k) = (url.clone(), key.clone());
     tokio::spawn(async move {
@@ -133,7 +133,7 @@ async fn key_absent_passes_when_key_is_deleted_300ms_later() {
 #[tokio::test(flavor = "multi_thread")]
 async fn with_value_json_subset_passes_on_superset_and_fails_on_other_value() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let ok = lease.key("paid");
     let bad = lease.key("open");
     set(&url, &ok, r#"{"status":"paid","x":1}"#).await;
@@ -159,7 +159,7 @@ async fn with_value_json_subset_passes_on_superset_and_fails_on_other_value() {
 #[tokio::test(flavor = "multi_thread")]
 async fn with_value_closure_matches_plain_string_as_json_string() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let key = lease.key("plain");
     set(&url, &key, "hello").await;
 
@@ -173,7 +173,7 @@ async fn with_value_closure_matches_plain_string_as_json_string() {
 #[tokio::test(flavor = "multi_thread")]
 async fn hash_key_fails_with_value_matcher_and_passes_without() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let key = lease.key("h");
     hset(&url, &key, "f", "v").await;
     warm(&url).await;
@@ -195,7 +195,7 @@ async fn hash_key_fails_with_value_matcher_and_passes_without() {
 #[tokio::test(flavor = "multi_thread")]
 async fn expires_within_passes_for_ttl_30_and_for_expire_set_300ms_later() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let (now, later) = (lease.key("ttl"), lease.key("ttl-later"));
     set(&url, &now, "v").await;
     expire(&url, &now, 30).await;
@@ -218,7 +218,7 @@ async fn expires_within_passes_for_ttl_30_and_for_expire_set_300ms_later() {
 #[tokio::test(flavor = "multi_thread")]
 async fn expires_within_fails_for_long_ttl_no_ttl_and_missing_key() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let (long, none, gone) = (lease.key("long"), lease.key("none"), lease.key("gone"));
     set(&url, &long, "v").await;
     expire(&url, &long, 100).await;
@@ -247,7 +247,7 @@ async fn expires_within_fails_for_long_ttl_no_ttl_and_missing_key() {
 #[tokio::test(flavor = "multi_thread")]
 async fn stream_entry_passes_for_entry_added_before_and_300ms_after() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let (before, after) = (lease.key("s-before"), lease.key("s-after"));
     xadd_raw(&url, &before, &[("a", "1")]).await;
     warm(&url).await;
@@ -266,7 +266,7 @@ async fn stream_entry_passes_for_entry_added_before_and_300ms_after() {
 #[tokio::test(flavor = "multi_thread")]
 async fn stream_with_value_passes_if_any_entry_matches_and_fails_listing_entries() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let (hit, miss) = (lease.key("s-hit"), lease.key("s-miss"));
     xadd_raw(&url, &hit, &[("status", "open")]).await;
     xadd_raw(&url, &hit, &[("status", "paid")]).await;
@@ -295,7 +295,7 @@ async fn stream_with_value_passes_if_any_entry_matches_and_fails_listing_entries
 #[tokio::test(flavor = "multi_thread")]
 async fn stream_report_shows_last_20_of_25_and_missing_stream_names_stream() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let (many, gone) = (lease.key("s-many"), lease.key("s-gone"));
     let mut ids = Vec::new();
     for i in 0..25 {
@@ -377,7 +377,7 @@ async fn unreachable_server_panics_with_error_in_report_in_time() {
 #[tokio::test(flavor = "multi_thread")]
 async fn binary_key_value_passes_exists_and_shows_lossy_text_on_mismatch() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let key = lease.key("bin");
     common::set_bytes(&url, &key, &[0xff, 0xfe]).await;
 
@@ -400,7 +400,7 @@ async fn binary_key_value_passes_exists_and_shows_lossy_text_on_mismatch() {
 #[tokio::test(flavor = "multi_thread")]
 async fn stream_with_binary_entry_still_matches_the_other_entry() {
     let lease = acquire(Redis::new()).await.unwrap();
-    let url = lease.url();
+    let url = lease.url().to_owned();
     let stream = lease.key("bin-stream");
     common::xadd_bytes(&url, &stream, "blob", &[0xff, 0xfe]).await;
     xadd_raw(&url, &stream, &[("status", "paid")]).await;

@@ -23,7 +23,7 @@ use crate::{RigError, SliceId, config};
 /// Returns the error from `start` or `slice`, or [`RigError::Config`] if
 /// `TESTRIG_START_TIMEOUT` or `TESTRIG_KEEP` is invalid.
 pub async fn acquire<C: Component>(component: C) -> Result<Lease<C>, RigError> {
-    acquire_in(component, Scope::Shared).await
+    Box::pin(acquire_in(component, Scope::Shared)).await
 }
 
 /// Acquire a slice of a component with [`Scope::Fresh`].
@@ -39,7 +39,7 @@ pub async fn acquire<C: Component>(component: C) -> Result<Lease<C>, RigError> {
 ///
 /// Same as [`acquire`].
 pub async fn acquire_fresh<C: Component>(component: C) -> Result<Lease<C>, RigError> {
-    acquire_in(component, Scope::Fresh).await
+    Box::pin(acquire_in(component, Scope::Fresh)).await
 }
 
 async fn acquire_in<C: Component>(component: C, scope: Scope) -> Result<Lease<C>, RigError> {

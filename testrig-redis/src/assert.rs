@@ -79,7 +79,7 @@ pub struct StreamEntry {
 /// `key` is the full key name, like `lease.key("orders:1")`.
 pub fn assert_key_exists(target: &(impl RedisTarget + ?Sized), key: &str) -> KeyExists {
     KeyExists {
-        url: target.redis_url(),
+        url: target.redis_url().to_string(),
         key: key.to_string(),
         matcher: None,
         within: None,
@@ -93,7 +93,7 @@ pub fn assert_key_exists(target: &(impl RedisTarget + ?Sized), key: &str) -> Key
 /// `key` is the full key name, like `lease.key("orders:1")`.
 pub fn assert_key_absent(target: &(impl RedisTarget + ?Sized), key: &str) -> KeyAbsent {
     KeyAbsent {
-        url: target.redis_url(),
+        url: target.redis_url().to_string(),
         key: key.to_string(),
         within: None,
     }
@@ -109,7 +109,7 @@ pub fn assert_key_expires_within(
     limit: Duration,
 ) -> KeyExpires {
     KeyExpires {
-        url: target.redis_url(),
+        url: target.redis_url().to_string(),
         key: key.to_string(),
         limit,
         within: None,
@@ -123,7 +123,7 @@ pub fn assert_key_expires_within(
 /// `stream` is the full key name, like `lease.key("events")`.
 pub fn assert_stream_entry(target: &(impl RedisTarget + ?Sized), stream: &str) -> StreamEntry {
     StreamEntry {
-        url: target.redis_url(),
+        url: target.redis_url().to_string(),
         stream: stream.to_string(),
         matcher: None,
         within: None,
